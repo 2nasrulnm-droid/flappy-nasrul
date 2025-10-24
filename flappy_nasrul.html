@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Flappy Nasrul - Demo</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    /* Tema gelap elegan, sesuai selera tradingmu */
+    html,body { height:100%; margin:0; background:#0b0b0b; font-family:Segoe UI, Roboto, Arial; color:#fff; }
+    #game { display:block; margin:20px auto; background:#081017; border:6px solid #2b2b2b; border-radius:8px; }
+    .ui { width:480px; margin:0 auto; text-align:center; color:#ddd; }
+    .title { color:#FFD700; font-weight:700; margin-top:10px; }
+    .hint { font-size:13px; color:#bfbfbf; margin-top:6px; }
+    button { background:#111; color:#FFD700; border:1px solid #333; padding:8px 12px; border-radius:6px; cursor:pointer; }
+    button:hover { background:#141414; }
+  </style>
+</head>
+<body>
+  <div class="ui">
+    <div class="title">Flappy Nasrul — Demo</div>
+    <div class="hint">Klik/ketuk layar atau tekan spasi untuk melompat. Coba bertahan lama!</div>
+    <canvas id="game" width="480" height="640"></canvas>
+    <div style="margin-top:10px;">
+      <button id="btnRestart">Mulai Ulang</button>
+      <span style="margin-left:12px;color:#bdbdbd">Score: <span id="scoreDisplay">0</span></span>
+    </div>
+    <p style="font-size:12px;color:#9a9a9a;margin-top:10px">
+      Template ini bisa dikembangkan jadi game lebih kompleks (power-up, skin, leaderboard). Saya bantu kembangkan kalau mau.
+    </p>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  // Game state
+  let playing = false;
+  let gameOver = false;
+  let score = 0;
+
+  // Bird (player)
+  const bird = {
+    x: 100,
+    y: H/2,
+    radius: 14,
+    vy: 0,
+    gravity: 0.55,
+    jumpPower: -9,
+    maxFall: 12,
+    color: '#FFD700'
+  };
+
+  // Pipes
+  const pipes = [];
+  const PIPE_GAP = 150;
+  const PIPE_WIDTH = 60;
+  const PIPE_SPEED = 2.6;
+  const PIPE_INTERVAL = 1500; // ms
+
+  // Ground
+  const groundHeight = 60;
+
+  // Timers
+  let lastPipeTime = 0;
+  let lastTime = performance.now();
+
+  // Input
+  function flap() {
+    if (gameOver) resetGame();
+    bird.vy = bird.jumpPower;
+    playing = true;
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); flap(); }
+  });
+  canvas.addEventListener('mousedown', flap);
+  canvas.addEventListener('touchstart', (e) => { e.preventDefault(); flap(); }, {passive:false});
+  document.getElementById('btnRestart').addEventListener('click', () => {
+    resetGame();
+    playing = true;
+  });
+
+  function addPipe() {
+    // Randomize gap center with margin
+    const margin = 80;
+    const gapY = margin + Math.random() * (H - groundHeight - margin*2 - PIPE_GAP) + PIPE_GAP/2;
+    pipes.push({
+      x: W + 10,
+      gapY,
+      passed: false
+    });
+  }
+
+  function resetGame() {
+    // reset variables
+    pipes.length = 0;
+    bird.y = H/2;
+    bird.vy = 0;
+    score = 0;
+    gameOver = false;
+    playing = false;
+    lastPipeTime = performance.now();
+    document.getElementById('scoreDisplay').textContent = score;
+  }
+
+  function update(dt) {
+    if (!playing || gameOver) return;
+
+    // bird physics
+    bird.vy += bird.gravity;
+    if (bird.vy > bird.maxFall) bird.vy = bird.maxFall;
+    bird.y += bird.vy;
+
+    // ground collision
+    if (bird.y + bird.radius > H - groundHeight) {
+      bird.y = H - groundHeight - bird.radius;
+      gameOver = true;
+    }
+    if (bird.y - bird.radius < 0) {
+      bird.y = bird.radius;
+      bird.vy = 0;
+    }
+
+    // pipes creation
+    const now = performance.now();
+    if (now - lastPipeTime > PIPE_INTERVAL) {
+      addPipe();
+      lastPipeTime = now;
+    }
+
+    // update pipes
+    for (let i = pipes.length - 1; i >= 0; i--) {
+      const p = pipes[i];
+      p.x -= PIPE_SPEED;
+      // scoring
+      if (!p.passed && p.x + PIPE_WIDTH < bird.x - bird.radius) {
+        p.passed = true;
+        score += 1;
+        document.getElementById('scoreDisplay').textContent = score;
+      }
+      // collision check: if bird overlaps pipe rectangles
+      const bx = bird.x, by = bird.y, r = bird.radius;
+
+      // top rect: x->x+PIPE_WIDTH, y->0..(gapY - PIPE_GAP/2)
+      const topH = p.gapY - PIPE_GAP/2;
+      const bottomY = p.gapY + PIPE_GAP/2;
+
+      // AABB-circle collision approx
+      if (circleRectCollision(bx, by, r, p.x, 0, PIPE_WIDTH, topH) ||
+          circleRectCollision(bx, by, r, p.x, bottomY, PIPE_WIDTH, H - bottomY - groundHeight)) {
+        gameOver = true;
+      }
+
+      // remove offscreen pipes
+      if (p.x + PIPE_WIDTH < -50) pipes.splice(i,1);
+    }
+  }
+
+  function circleRectCollision(cx, cy, r, rx, ry, rw, rh) {
+    // find closest point to circle within rectangle
+    const closestX = Math.max(rx, Math.min(cx, rx + rw));
+    const closestY = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return (dx*dx + dy*dy) < (r*r);
+  }
+
+  function draw() {
+    // background
+    ctx.fillStyle = '#081017';
+    ctx.fillRect(0,0,W,H);
+
+    // draw pipes
+    for (let p of pipes) {
+      // top
+      ctx.fillStyle = '#144552';
+      ctx.fillRect(p.x, 0, PIPE_WIDTH, p.gapY - PIPE_GAP/2);
+      // bottom
+      ctx.fillRect(p.x, p.gapY + PIPE_GAP/2, PIPE_WIDTH, H - (p.gapY + PIPE_GAP/2) - groundHeight);
+      // pipe detail border
+      ctx.strokeStyle = '#0f3b3f';
+      ctx.strokeRect(p.x, 0, PIPE_WIDTH, p.gapY - PIPE_GAP/2);
+      ctx.strokeRect(p.x, p.gapY + PIPE_GAP/2, PIPE_WIDTH, H - (p.gapY + PIPE_GAP/2) - groundHeight);
+    }
+
+    // ground
+    ctx.fillStyle = '#0e0e0e';
+    ctx.fillRect(0, H - groundHeight, W, groundHeight);
+    ctx.fillStyle = '#222';
+    ctx.fillRect(0, H - groundHeight, W, 6);
+
+    // bird
+    ctx.beginPath();
+    ctx.fillStyle = bird.color;
+    ctx.arc(bird.x, bird.y, bird.radius, 0, Math.PI*2);
+    ctx.fill();
+    ctx.closePath();
+
+    // wings / eye (small details)
+    ctx.beginPath();
+    ctx.fillStyle = '#2b2b2b';
+    ctx.arc(bird.x + 4, bird.y - 4, 3, 0, Math.PI*2);
+    ctx.fill();
+    ctx.closePath();
+
+    // score big (top center)
+    ctx.fillStyle = '#FFD700';
+    ctx.font = '40px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillText(score, W / 2, 80);
+
+    if (!playing && !gameOver) {
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(40, H/2 - 70, W - 80, 140);
+      ctx.fillStyle = '#fff';
+      ctx.font = '18px Segoe UI';
+      ctx.textAlign = 'center';
+      ctx.fillText('Klik atau tekan spasi untuk mulai', W/2, H/2 - 30);
+      ctx.fillStyle = '#bdbdbd';
+      ctx.fillText('Tujuan: tahan selama mungkin melewati pipa', W/2, H/2 + 0);
+    }
+
+    if (gameOver) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(40, H/2 - 80, W - 80, 160);
+      ctx.fillStyle = '#FFD700';
+      ctx.font = '36px Segoe UI';
+      ctx.fillText('Game Over', W/2, H/2 - 20);
+      ctx.fillStyle = '#fff';
+      ctx.font = '18px Segoe UI';
+      ctx.fillText('Score: ' + score + ' — Klik untuk mulai ulang', W/2, H/2 + 20);
+    }
+  }
+
+  function loop(now) {
+    const dt = now - lastTime;
+    lastTime = now;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(loop);
+  }
+
+  // start loop
+  resetGame();
+  requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
